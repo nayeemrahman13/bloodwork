@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="docs/logo.svg" alt="Bloodwork logo" width="52" height="52" />
+</p>
+
 # Bloodwork
 
 Bloodwork is a read-only coding-agent skill inspired by [`anomalyco/blood`](https://github.com/anomalyco/blood). It audits orchestration code, configuration loaders, state transitions, caches, and checkpoint writes in your repo's native language, without compiling Blood.
@@ -31,21 +35,24 @@ The default read-only audit in [`skills/bloodwork/SKILL.md`](skills/bloodwork/SK
 
 If you want to compile a throwaway port with the `blood` toolchain on a tricky state machine, follow [`skills/bloodwork/BLOOD-PORT.md`](skills/bloodwork/BLOOD-PORT.md).
 
-## What the benchmark measured
+## What the benchmarks measured
 
-We ran a **single-round stateless benchmark** across 12 cases: five public pull requests from Martian's code-review benchmark, three distributed bug bundles from `distdebug-bench`, two clean merged UI and copy pull requests, and two snapshots of a six-file Python ML training control plane. This benchmark did not run a live multi-turn loop that edits code, runs tools, and re-reviews.
+We ran **two single-round stateless benchmarks** on `kimi-k3-1-pro-fast` (high effort for audits, low effort for blind grading with reviewer identity and severity stripped). Neither benchmark ran a live multi-turn loop that edits code, runs tools, and re-reviews.
 
-![Bloodwork benchmark results](docs/benchmark-chart.png)
+![Bloodwork benchmark summary](docs/x-card.png)
 
-All runs used `kimi-k3-1-pro-fast` for both auditing and blind grading, with reviewer identity and severity stripped before grading:
+Across **16 independent open-source cases (26 real bugs, zero local files)** pooled from Martian PRs, `distdebug-bench`, `accelerate`, `pytorch-lightning`, `dagster`, `celery`, `temporalio/sdk-go`, and `temporalio/sdk-typescript`:
 
-- Standards plus Spec alone caught 8 of 24 real defects (9 of 29 total items, including 5 Low-severity style and doc items).
-- Adding a generic bug-hunting third reviewer caught 12 of 24 real defects, used 57.8k average tokens, and emitted 1 false positive on a clean UI pull request.
-- Adding `bloodwork` v1 caught 18 of 24 real defects, used 58.1k average tokens, and emitted 0 findings on both clean UI and copy pull requests.
+- Generic bug-hunting prompt: 13 of 26 real bugs (50.0%).
+- `bloodwork` v1 standalone: 16 of 26 real bugs (61.5%), with 3 wins, 13 ties, 0 losses, and about 8% fewer reasoning tokens in both suites.
+- Paired post-fix snapshots (`accelerate` #4680 and `temporalio/sdk-typescript` #2787 at merge commit): 0 already-fixed false positives for both reviewers.
+- Clean UI and copy pull requests (`grafana` #141230 and `sentry` #136049): 0 findings on Grafana in both runs, 0 findings on Sentry in Suite 1, and 1 false positive each on Sentry in Suite 2.
 
-We also tested a longer v2 draft with extra rules and aggressive pruning. Recall dropped from 18 to 12 of 24 real defects, even though its new liveness rule uniquely caught an `etcd` hang and a `Ray` hang. Because the shorter prompt won on breadth, this repo ships v1.
+On a separate **home-field check** (our own six-file Python ML training pipeline, six bugs), the generic prompt caught 1 of 6 while `bloodwork` v1 caught 6 of 6 (5 of 6 in an earlier grading pass). We report that case separately because the four markers fit that loosely typed Python control plane closely.
 
-Read the full dataset table, methodology, example catches, and limits in [`docs/benchmark.md`](docs/benchmark.md).
+In Suite 1's three-axis comparison, adding `bloodwork` v1 to Standards plus Spec moved recall from 8 to 18 of 24 overall (7 to 12 of 18 on external cases alone, versus 11 of 18 with the generic third reviewer). A longer experimental v2 prompt dropped overall recall from 18 to 12 of 24, even though its liveness rule caught an `etcd` hang and a `Ray` hang, so this repo keeps v1.
+
+Read both full case tables, example catches, and statistical limits in [`docs/benchmark.md`](docs/benchmark.md).
 
 ## When to run bloodwork and when to skip it
 

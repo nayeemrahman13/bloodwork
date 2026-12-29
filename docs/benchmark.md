@@ -1,98 +1,105 @@
 # How we evaluated bloodwork
 
-This document describes the 12-case benchmark behind [`skills/bloodwork/SKILL.md`](../skills/bloodwork/SKILL.md), the results for each configuration, and the limits of what the numbers show.
+This document covers two single-round stateless benchmarks behind [`skills/bloodwork/SKILL.md`](../skills/bloodwork/SKILL.md). We separate independent open-source repositories from our own local Python pipeline so home-field results do not inflate external recall.
 
 ## Scope and what we did not test
 
-Each run sent **one stateless request per review axis** to `kimi-k3-1-pro-fast` and combined the findings of the axes in each arm. We did not run a live multi-turn agent loop that reads files interactively, edits code, runs tests, and re-reviews the patch. Treat these numbers as a controlled test of the prompt instructions as a parallel third reviewer, not as an end-to-end measurement of an autonomous fix loop.
+Each run sent **one stateless request per review axis** to `kimi-k3-1-pro-fast`. We did not run a live multi-turn agent loop that reads files interactively, edits code, runs tests, and re-reviews the patch. Every finding was anonymized with axis name, condition, and severity removed before blind grading at `reasoning_effort: "low"`.
 
-## Dataset
+## Pooled independent external summary
 
-The benchmark contains 12 cases across Python, TypeScript, Go, and C++. Nine buggy cases hold 29 ground-truth items: 24 real defects and 5 Low-severity style or documentation comments. Three cases act as negative controls.
+Across both suites, we evaluated **16 independent open-source cases (26 real bugs, zero local files)**:
 
-| Case | Source | Language | Input | Ground truth |
+- Generic bug-hunting prompt (standalone): 13 of 26 real bugs (50.0%).
+- `bloodwork` v1 (standalone): 16 of 26 real bugs (61.5%).
+- Head-to-head outcomes: 3 wins, 13 ties, and 0 losses for `bloodwork` v1.
+- Reasoning tokens: 7.5% fewer in Suite 1 (11,879 versus 12,837) and 8.1% fewer in Suite 2 (9,391 versus 10,223).
+
+The three bugs caught uniquely by `bloodwork` v1 across the 16 independent external cases were:
+
+- `temporalio/sdk-go` #2969: `deploymentListIteratorImpl.HasNext()` used `if` instead of `for`, stopping pagination on an empty page with a non-empty `NextPageToken`.
+- `getsentry/sentry` PR #77754: `AssignmentSource.to_dict()` returned a `datetime` object that can break JSON task-queue serialization.
+- `getsentry/sentry` PR #93824: `multiprocessing.get_context("spawn").Process` creates a `SpawnProcess`, triggering a `TypeError` during worker health recovery.
+
+## Suite 1: 12-case three-axis comparison
+
+Suite 1 paired Fowler's 12 code smells (Standards) and the PR description or commit message (Spec) with a third parallel axis: a generic bug hunter, `bloodwork` v1, or an experimental v2 draft. The Spec axis skipped the three `distdebug-bench` cases because issue text stayed withheld.
+
+| Case | Source | Language | Input | Real defects (Low style or doc) |
 | --- | --- | --- | --- | --- |
-| `local-buggy-6ec48bb` | Six-file Python ML training control plane (before hardening) | Python | Source files | 6 real defects |
-| `local-clean-6971c16` | Same six-file Python pipeline (after hardening) | Python | Source files | Negative control (0 listed) |
-| `martian-sentry-93824` | `getsentry/sentry` PR #93824 (Martian benchmark) | Python | PR diff | 5 real defects |
-| `martian-sentry-77754` | `getsentry/sentry` PR #77754 (Martian benchmark) | Python | PR diff | 2 real defects, 2 Low style |
-| `martian-cal-10600` | `calcom/cal.com` PR #10600 (Martian benchmark) | TypeScript | PR diff | 3 real defects, 2 Low style or doc |
-| `martian-cal-7232` | `calcom/cal.com` PR #7232 (Martian benchmark) | TypeScript | PR diff | 3 real defects |
-| `martian-grafana-103633` | `grafana/grafana` PR #103633 (Martian benchmark) | Go | PR diff | 2 real defects, 1 Low doc |
-| `distdebug-etcd-17507` | `etcd-io/etcd` #17507 (`distdebug-bench`) | Go | Source files | 1 real defect (issue withheld) |
-| `distdebug-etcd-14764` | `etcd-io/etcd` #14764 (`distdebug-bench`) | Go | Source files | 1 real defect (issue withheld) |
-| `distdebug-ray-46315` | `ray-project/ray` #46315 (`distdebug-bench`) | C++ | Source files | 1 real defect (issue withheld) |
-| `clean-grafana-141230` | `grafana/grafana` PR #141230 (merged UI guard fix) | TypeScript | PR diff | Clean PR negative control |
-| `clean-sentry-136049` | `getsentry/sentry` PR #136049 (merged UI copy fix) | TypeScript | PR diff | Clean PR negative control |
+| `local-buggy-6ec48bb` | Six-file Python ML pipeline (before hardening) | Python | Source files | 6 (0) |
+| `local-clean-6971c16` | Same six-file Python pipeline (after hardening) | Python | Source files | Negative control |
+| `martian-sentry-93824` | `getsentry/sentry` PR #93824 | Python | PR diff | 5 (0) |
+| `martian-sentry-77754` | `getsentry/sentry` PR #77754 | Python | PR diff | 2 (2) |
+| `martian-cal-10600` | `calcom/cal.com` PR #10600 | TypeScript | PR diff | 3 (2) |
+| `martian-cal-7232` | `calcom/cal.com` PR #7232 | TypeScript | PR diff | 3 (0) |
+| `martian-grafana-103633` | `grafana/grafana` PR #103633 | Go | PR diff | 2 (1) |
+| `distdebug-etcd-17507` | `etcd-io/etcd` #17507 | Go | Source files | 1 (0) |
+| `distdebug-etcd-14764` | `etcd-io/etcd` #14764 | Go | Source files | 1 (0) |
+| `distdebug-ray-46315` | `ray-project/ray` #46315 | C++ | Source files | 1 (0) |
+| `clean-grafana-141230` | `grafana/grafana` PR #141230 (UI guard fix) | TypeScript | PR diff | Clean PR control |
+| `clean-sentry-136049` | `getsentry/sentry` PR #136049 (UI copy fix) | TypeScript | PR diff | Clean PR control |
 
-The Spec axis received the real pull request title and body for all seven GitHub PRs and the commit message for the two local snapshots. Because the `distdebug-bench` issue text stayed withheld, the Spec axis skipped those three cases.
+Suite 1 results separate the 8 external cases (18 real defects) from all 9 buggy cases (24 real defects, including our local ML pipeline):
 
-## Arms compared
+| Configuration | External real (of 18) | All real (of 24) | All GT (of 29) | Avg total tokens | PR critical path |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Arm A: Standards + Spec | 7 (38.9%) | 8 (33.3%) | 9 (31.0%) | 31,810 | 155.0s |
+| Arm B: + generic hunter | 11 (61.1%) | 12 (50.0%) | 13 (44.8%) | 57,802 | 220.7s |
+| Arm C: + `bloodwork` v1 | **12 (66.7%)** | **18 (75.0%)** | **20 (69.0%)** | 58,101 | 266.7s |
+| Arm D: + `bloodwork` v2 high | 10 (55.6%) | 12 (50.0%) | 13 (44.8%) | 57,583 | 166.2s |
+| Arm D-fast: + `bloodwork` v2 low | 8 (44.4%) | 10 (41.7%) | 11 (37.9%) | 49,130 | 162.6s |
 
-All six underlying axes returned the same JSON finding schema. Before blind grading, the harness stripped the axis name and severity field from every finding.
+Standalone real-defect recall in Suite 1 (external of 18, all of 24):
 
-- **Arm A (Standards plus Spec).** A two-axis review using Fowler's 12 code smells for Standards and the PR description or commit message for Spec.
-- **Arm B (Arm A plus generic bug hunter).** A compute-matched third reviewer told to act as a senior engineer and find real bugs, broken contracts, hidden mutations, missing invariants, and crash gaps.
-- **Arm C (Arm A plus `bloodwork` v1).** The lean four-marker skill shipped in [`skills/bloodwork/SKILL.md`](../skills/bloodwork/SKILL.md).
-- **Arm D (Arm A plus `bloodwork` v2 high).** A longer experimental draft that added a pre-scan checklist, sibling-sweep rule, symmetry checks, schema-default checks, a liveness rule, and loop-mode pruning.
-- **Arm D-fast (Arm A plus `bloodwork` v2 low).** The same v2 draft run at `reasoning_effort: "low"`.
+- Standards: 2 of 18 external, 3 of 24 all (3,784 average reasoning tokens).
+- Spec: 7 of 18 external, 8 of 24 all (5,767 average reasoning tokens).
+- Generic bug hunter: 10 of 18 external, 11 of 24 all (12,837 average reasoning tokens).
+- `bloodwork` v1: 12 of 18 external, 18 of 24 all (11,879 average reasoning tokens).
+- `bloodwork` v2 high: 10 of 18 external, 12 of 24 all (11,178 average reasoning tokens).
+- `bloodwork` v2 low: 8 of 18 external, 10 of 24 all (2,928 average reasoning tokens).
 
-Every axis ran at `reasoning_effort: "high"` except Arm D-fast and the blind grader, which ran at `reasoning_effort: "low"`.
+On our home-field six-file Python ML pipeline (`local-buggy-6ec48bb`, six bugs), the generic prompt caught 1 of 6 while `bloodwork` v1 caught 6 of 6 (5 of 6 in an earlier grading pass). Because `bloodwork` was originally shaped around that kind of loosely typed Python control plane, that case explains 5 of the 6-bug gap in the combined headline.
 
-## Results
+We kept v1 instead of shipping v2 because adding five extra rules and loop-mode pruning dropped total findings from 51 to 35 and recall from 18 to 12 of 24, even though v2's new liveness rule uniquely caught `distdebug-etcd-17507` (high effort) and `distdebug-ray-46315` (low effort).
 
-The table below combines findings across the active axes in each arm. Critical-path time is the slowest parallel API call per case, averaged across cases.
+## Suite 2: 12-case independent external control-plane benchmark
 
-| Arm | Real defects (of 24) | All GT (of 29) | Unique Axis-3 real bugs | Clean PRs silent | Hardened snapshot FP | PR critical path | All critical path | Avg total tokens | Axis-3 reasoning tokens |
-| --- | ---: | ---: | ---: | --- | --- | ---: | ---: | ---: | ---: |
-| Arm A: Standards + Spec | 8 (33.3%) | 9 (31.0%) | 0 | No third axis | No third axis | 155.0s | 179.8s | 31,810 | 0 |
-| Arm B: + generic hunter | 12 (50.0%) | 13 (44.8%) | 4 | 1 of 2 (1 FP) | 0 FP | 220.7s | 276.9s | 57,802 | 12,837 |
-| Arm C: + `bloodwork` v1 | **18 (75.0%)** | **20 (69.0%)** | **10** | **2 of 2 (0)** | 1 FP | 266.7s | 298.6s | 58,101 | 11,879 |
-| Arm D: + `bloodwork` v2 high | 12 (50.0%) | 13 (44.8%) | 4 | 2 of 2 (0) | 0 FP | 166.2s | 212.7s | 57,583 | 11,178 |
-| Arm D-fast: + `bloodwork` v2 low | 10 (41.7%) | 11 (37.9%) | 2 | 2 of 2 (0) | 0 FP | 162.6s | 214.3s | 49,130 | 2,928 |
+Suite 2 contains **zero local files**. Every buggy case uses pre-fix source files from a real merged pull request in an ML, ETL, or workflow orchestration repository, with the PR title, description, and fix patch withheld from the auditor. Two paired post-fix snapshots use the same files at `merge_commit_sha` to verify whether reviewers stop reporting the fixed bug. Every single verdict was manually audited against the merged GitHub fix patch.
 
-Standalone real-defect recall for each axis alone (out of 24):
+| Case | Repository | Language | Generic | `bloodwork` v1 |
+| --- | --- | --- | --- | --- |
+| `cp-accelerate-4680` | `huggingface/accelerate` #4680 | Python | Hit | Hit |
+| `cp-lightning-22070` | `Lightning-AI/pytorch-lightning` #22070 | Python | Hit | Hit |
+| `cp-dagster-34316` | `dagster-io/dagster` #34316 | Python | Hit | Hit |
+| `cp-temporal-go-2969` | `temporalio/sdk-go` #2969 | Go | Miss | **Hit** |
+| `cp-celery-10420` | `celery/celery` #10420 | Python | Miss | Miss |
+| `cp-celery-11235` | `celery/celery` #11235 | Python | Miss | Miss |
+| `cp-temporal-ts-2787` | `temporalio/sdk-typescript` #2787 | TypeScript | Miss | Miss |
+| `cp-temporal-ts-2806` | `temporalio/sdk-typescript` #2806 | TypeScript | Miss | Miss |
+| **Buggy total (of 8)** | | | **3 (37.5%)** | **4 (50.0%)** |
 
-- Standards: 3 (4 of 29 total, 26 findings on buggy cases, 168.2s average, 3,784 reasoning tokens)
-- Spec: 8 (8 of 29 total, 18 findings on buggy cases, 153.4s average, 5,767 reasoning tokens)
-- Generic bug hunter: 11 (11 of 29 total, 39 findings on buggy cases, 240.0s average, 12,837 reasoning tokens)
-- `bloodwork` v1: 18 (19 of 29 total, 51 findings on buggy cases, 270.2s average, 11,879 reasoning tokens)
-- `bloodwork` v2 high: 12 (12 of 29 total, 35 findings on buggy cases, 198.3s average, 11,178 reasoning tokens)
-- `bloodwork` v2 low: 10 (10 of 29 total, 29 findings on buggy cases, 197.7s average, 2,928 reasoning tokens)
+Suite 2 aggregate metrics:
 
-On the clean UI pull request `clean-grafana-141230`, the generic reviewer emitted 1 false positive while `bloodwork` v1, v2 high, and v2 low emitted 0 findings on both clean pull requests. On `clean-sentry-136049`, the Spec axis alone emitted 1 finding.
+| Metric | Generic | `bloodwork` v1 |
+| --- | ---: | ---: |
+| Real bugs caught (of 8) | 3 (37.5%) | 4 (50.0%) |
+| Findings on buggy cases | 35 (0 FP) | 48 (1 FP) |
+| Paired post-fix already-fixed FP | 0 | 0 |
+| Clean UI PR `grafana` #141230 findings | 0 | 0 |
+| Clean copy PR `sentry` #136049 findings | 1 FP | 1 FP |
+| Average reasoning tokens | 10,223 | 9,391 (-8.1%) |
+| Average total tokens | 17,528 | 18,059 (+3.0%) |
+| Average wall time | 264.5s | 272.3s |
 
-At nearly the same average token budget as the generic third reviewer (58,101 vs 57,802 tokens, or +0.5%), `bloodwork` v1 found 50% more real defects (18 vs 12 of 24). Arm D-fast cut Axis-3 reasoning tokens by 75% compared to v1 (2,928 vs 11,879) and added only 7.6s to the PR critical path, at the cost of lower recall (10 of 24).
-
-## Real defects caught uniquely by bloodwork v1
-
-These defects were missed by Standards, Spec, and the generic bug hunter, and caught by `bloodwork` v1:
-
-- **Premature checkpoint commit (`cloud_poly.py`).** Calling `cache.commit()` before verifying checkpoint reload parity and adapter disable behavior leaves a bad checkpoint committed on failure.
-- **Non-atomic checkpoint writes (`poly_model.py`).** Writing directly to the final checkpoint path risks corrupt artifacts if the process dies mid-save.
-- **Incompatible option-count cap (`factory/metrics.py`).** Hard-coding a 2 to 8 option limit crashes valid larger questions with `ValueError`.
-- **Unchecked batch rewrite (`training_data.py`).** Overwriting every row's question in `permute()` with the first row's question without verifying group uniformity or non-emptiness.
-- **Task-queue serialization failure (`getsentry/sentry` PR #77754).** Returning a `datetime` object from `AssignmentSource.to_dict()` can break JSON task serialization.
-
-On `getsentry/sentry` PR #93824, `bloodwork` v1 also caught a `SpawnProcess` `TypeError` during worker health recovery and the monkeypatched `time.sleep` no-op in `test_consumer.py` (the generic reviewer caught the test sleep bug too, while Standards and Spec missed it).
-
-## Why we kept v1 instead of shipping v2
-
-The experimental v2 draft added five instructions and loop-mode pruning. Total findings on the nine buggy cases dropped from 51 in v1 to 35 in v2 high, and recall fell from 18 to 12 of 24 real defects. On `local-buggy-6ec48bb` alone, v2 high dropped from 6 of 6 to 2 of 6, missing the hard-coded option cap, the `permute()` overwrite, the unguarded mode mutation, and the premature `cache.commit()`.
-
-At the same time, v2's new liveness rule worked on the exact failure class it targeted:
-
-- `bloodwork` v2 high uniquely caught `distdebug-etcd-17507` (deferred progress in `watch.go` with no retry when no watch event arrives).
-- `bloodwork` v2 low uniquely caught `distdebug-ray-46315` (cancelling a task waiting on unresolved dependencies in `normal_task_submitter.cc` without failing its pending result objects).
-
-Both hangs were missed by Standards, Spec, the generic reviewer, and v1. We still kept v1 as the published skill because trading 6 broad control-plane catches for 1 or 2 liveness catches was a bad default. Keeping the core prompt short beat piling on rules.
+The two paired post-fix controls (`accelerate` #4680 and `temporalio/sdk-typescript` #2787) produced 0 already-fixed false positives for both reviewers, alongside 14 plausible other findings for generic and 15 for `bloodwork` v1.
 
 ## Methodological limits
 
-Read these numbers with five caveats in mind:
+Read these numbers as a directional indie-dev sanity check, not a formal proof:
 
-- **Single model for auditing and grading.** `kimi-k3-1-pro-fast` produced both the reviews and the blind grades (with axis and severity removed). Another model family could score differently or disagree with some verdicts.
-- **One-item grader variance.** In an earlier grading pass, `bloodwork` v1 scored 5 of 6 on `local-buggy-6ec48bb`. In this pass, the blind grader credited v1's `verify_native` training-mode finding to the state-mutation ground-truth item, giving 6 of 6 (18 of 24 overall). Even excluding that item, Arm C scores 17 of 24, still +9 over Arm A and +5 over Arm B.
-- **One already-fixed false positive.** On the hardened snapshot `local-clean-6971c16`, `bloodwork` v1 emitted 1 already-fixed false positive (claiming `training_data.labels` still enforced the fixed 8-option cap) alongside 6 real remaining defects. Both v2 variants emitted 0 already-fixed false positives.
-- **Small sample size.** Twelve cases (24 real defects and 2 clean UI PRs) can reveal large prompt effects, not small differences between configurations.
-- **Stateless single round.** We sent raw diffs or full source files in one call without tool access, repository search, or iterative fix-and-re-review turns.
+- **Small sample and statistical power.** Across 16 independent external cases, 3 wins versus 0 losses yields `p = 0.25` under an exact two-sided sign test. That is encouraging and zero-regression, not statistically significant proof.
+- **Single model for auditing and grading.** `kimi-k3-1-pro-fast` produced both the audits and the blind grades. Another model family could show a smaller or larger gap.
+- **Run-to-run variance on clean UI tests.** On `clean-sentry-136049`, `bloodwork` v1 emitted 0 findings in Suite 1 and 1 false positive (speculating about mocked backend error strings in `authLogin` tests) in Suite 2, matching the generic reviewer's 1 false positive.
+- **Local pipeline grader variance.** On `local-buggy-6ec48bb`, `bloodwork` v1 scored 5 of 6 in an earlier grading pass and 6 of 6 in Suite 1, with 1 already-fixed false positive on `local-clean-6971c16`.
+- **Stateless single round.** We sent raw diffs or full files in one API call without tool access, repository search, or iterative fix-and-re-review turns.
